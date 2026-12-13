@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f7d5b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Бюджет">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Бюджет</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#222;--mute:#777;--line:#e4e1d8;--green:#2f7d5b;--red:#c0483d;--chip:#eceae2;--accent:#2f7d5b}
+@media(prefers-color-scheme:dark){:root{--bg:#161815;--card:#21241f;--ink:#eee;--mute:#999;--line:#33372f;--chip:#2c3028}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0 12px}
+h2{font-size:16px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.seg{display:flex;gap:6px;margin-bottom:10px}
+.seg button{flex:1;padding:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:10px;font-size:16px}
+.seg button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.seg button.on.exp{background:var(--red);border-color:var(--red)}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-family:inherit}
+textarea{min-height:130px}
+#amount{font-size:34px;font-weight:600;text-align:center;padding:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{padding:9px 13px;border-radius:20px;background:var(--chip);border:1px solid transparent;font-size:15px;color:var(--ink)}
+.chip.on{background:var(--accent);color:#fff}
+.btn{display:block;width:100%;padding:15px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-size:17px;font-weight:600}
+.btn:disabled{opacity:.4}
+.btn.ghost{background:var(--chip);color:var(--ink);font-weight:500}
+.btn.danger{background:var(--red)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.mute{color:var(--mute);font-size:13px}
+.inc{color:var(--green)}.exp{color:var(--red)}
+.day{font-size:13px;color:var(--mute);margin:14px 2px 4px}
+.bar{height:6px;background:var(--chip);border-radius:3px;margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red)}
+.bar.in i{background:var(--green)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:12px 0 10px;border:0;background:none;color:var(--mute);font-size:12px}
+nav button b{display:block;font-size:20px;font-weight:400}
+nav button.on{color:var(--accent)}
+.nav2{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px}
+.nav2 button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;font-size:18px}
+.big{font-size:22px;font-weight:600}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.modal>div{background:var(--card);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px;max-height:92vh;overflow:auto}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='budget.v1';
+const PRESET_EXP=['Продукты','Кафе и рестораны','Транспорт','Дом и аренда','Коммуналка и связь','Здоровье','Ребёнок','Одежда','Развлечения','Путешествия','Подарки','Растения','Прочее'];
+const PRESET_INC=['Зарплата','Подработка','Перевод','Подарок','Прочее'];
+const SYM={EUR:'€',RUB:'₽',USD:'$',GBP:'£',THB:'฿'};
+const MONTHS=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const MSHORT=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+const WD=['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+
+let S=load();
+let ui={tab:'add',type:'expense',cur:null,cat:null,mode:'week',off:0,scur:null,jlimit:60};
+
+function load(){
+  try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.entries)return s}catch(e){}
+  return {onboarded:false,cur:['EUR','RUB'],defCur:'EUR',base:'',rates:{},weekStart:1,cats:{expense:[...PRESET_EXP],income:[...PRESET_INC]},entries:[]};
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const money=(n,c)=>nf.format(n)+'\u00a0'+(SYM[c]||c);
+const pad=n=>String(n).padStart(2,'0');
+const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const today=()=>ds(new Date());
+function parseAmt(v){const n=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isFinite(n)?Math.round(n*100)/100:NaN}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2200)}
+function lines(t){return [...new Set(String(t).split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean))]}
+
+// ---------- периоды ----------
+function startOfWeek(d){const x=new Date(d);const wd=(x.getDay()-S.weekStart+7)%7;x.setDate(x.getDate()-wd);return x}
+function range(mode,off){
+  const t=new Date();
+  if(mode==='week'){
+    const a=startOfWeek(t);a.setDate(a.getDate()+off*7);const b=new Date(a);b.setDate(b.getDate()+6);
+    const lab=a.getMonth()===b.getMonth()?`${a.getDate()}–${b.getDate()} ${MSHORT[b.getMonth()]} ${b.getFullYear()}`:`${a.getDate()} ${MSHORT[a.getMonth()]} – ${b.getDate()} ${MSHORT[b.getMonth()]} ${b.getFullYear()}`;
+    return{a:ds(a),b:ds(b),lab};
+  }
+  const a=new Date(t.getFullYear(),t.getMonth()+off,1),b=new Date(a.getFullYear(),a.getMonth()+1,0);
+  return{a:ds(a),b:ds(b),lab:`${MONTHS[a.getMonth()]} ${a.getFullYear()}`};
+}
+function inRange(r){return S.entries.filter(e=>e.date>=r.a&&e.date<=r.b)}
+function totals(list){
+  const m={};
+  for(const e of list){const t=m[e.cur]||(m[e.cur]={inc:0,exp:0});if(e.type==='income')t.inc+=e.amount;else t.exp+=e.amount}
+  return m;
+}
+function conv(amount,cur){
+  if(!S.base)return null;
+  if(cur===S.base)return amount;
+  const r=parseFloat(S.rates[cur]);return r>0?amount*r:null;
+}
+
+// ---------- каркас ----------
+const TABS=[['add','＋','Добавить'],['log','☰','Журнал'],['sum','◔','Свод'],['set','⚙','Настройки']];
+function render(){
+  $nav();
+  const app=document.getElementById('app');
+  if(!S.onboarded){app.innerHTML=viewOnboard();bindOnboard();return}
+  app.innerHTML={add:viewAdd,log:viewLog,sum:viewSum,set:viewSet}[ui.tab]();
+  ({add:bindAdd,log:bindLog,sum:bindSum,set:bindSet})[ui.tab]();
+}
+function $nav(){
+  const n=document.getElementById('nav');
+  n.classList.toggle('hide',!S.onboarded);
+  n.innerHTML=TABS.map(([k,i,l])=>`<button data-t="${k}" class="${ui.tab===k?'on':''}"><b>${i}</b>${l}</button>`).join('');
+  n.querySelectorAll('button').forEach(b=>b.onclick=()=>{ui.tab=b.dataset.t;ui.off=0;render();window.scrollTo(0,0)});
+}
+
+// ---------- первый запуск ----------
+function viewOnboard(){
+  return `<h1>Добро пожаловать</h1>
+  <div class="card"><p class="mute" style="margin-top:0">Всё хранится только на этом устройстве. Категории и валюты ваши, их можно менять когда угодно. Впишите свои или оставьте как есть (по одной в строке или через запятую).</p>
+  <label>Валюты (коды через запятую)</label><input id="ob-cur" value="${esc(S.cur.join(', '))}">
+  <label>Расходы</label><textarea id="ob-exp">${esc(S.cats.expense.join('\n'))}</textarea>
+  <label>Приходы</label><textarea id="ob-inc">${esc(S.cats.income.join('\n'))}</textarea>
+  <div style="height:12px"></div><button class="btn" id="ob-go">Начать</button></div>`;
+}
+function bindOnboard(){
+  document.getElementById('ob-go').onclick=()=>{
+    const cur=lines(document.getElementById('ob-cur').value.toUpperCase()).filter(c=>/^[A-Z]{3}$/.test(c));
+    const ex=lines(document.getElementById('ob-exp').value),inc=lines(document.getElementById('ob-inc').value);
+    if(!cur.length||!ex.length||!inc.length){toast('Нужна хотя бы одна валюта и по одной категории');return}
+    S.cur=cur;S.defCur=cur[0];S.cats.expense=ex;S.cats.income=inc;S.onboarded=true;save();render();
+  };
+}
+
+// ---------- добавить ----------
+function viewAdd(){
+  if(!ui.cur||!S.cur.includes(ui.cur))ui.cur=S.defCur;
+  const cats=S.cats[ui.type];
+  if(ui.cat&&!cats.includes(ui.cat))ui.cat=null;
+  const w=totals(inRange(range('week',0)));
+  const wl=Object.keys(w).map(c=>{const b=w[c].inc-w[c].exp;return `<span class="${b<0?'exp':'inc'}">${b>0?'+':''}${money(b,c)}</span>`}).join(' · ')||'пока пусто';
+  return `<h1>Новая запись</h1>
+  <div class="card">
+   <div class="seg" id="types"><button data-v="expense" class="exp ${ui.type==='expense'?'on':''}">Расход</button><button data-v="income" class="${ui.type==='income'?'on':''}">Приход</button></div>
+   <input id="amount" inputmode="decimal" placeholder="0" autocomplete="off">
+   <div class="seg" id="curs" style="margin-top:10px;margin-bottom:0">${S.cur.map(c=>`<button data-v="${c}" class="${ui.cur===c?'on':''}">${SYM[c]||c} ${c}</button>`).join('')}</div>
+   <div class="chips" id="cats">${cats.map(c=>`<button class="chip ${ui.cat===c?'on':''}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+   <input id="note" placeholder="Заметка (необязательно)" autocomplete="off">
+   <label>Дата</label><input id="date" type="date" value="${today()}">
+   <div style="height:12px"></div><button class="btn" id="addbtn" disabled>Добавить</button>
+  </div>
+  <div class="mute" style="text-align:center">Эта неделя: ${wl}</div>`;
+}
+function bindAdd(){
+  const amt=document.getElementById('amount'),btn=document.getElementById('addbtn');
+  const chk=()=>{btn.disabled=!(parseAmt(amt.value)>0&&ui.cat)};
+  amt.oninput=chk;
+  document.querySelectorAll('#types button').forEach(b=>b.onclick=()=>{ui.type=b.dataset.v;ui.cat=null;const keep=amt.value,note=document.getElementById('note').value,date=document.getElementById('date').value;render();document.getElementById('amount').value=keep;document.getElementById('note').value=note;document.getElementById('date').value=date;document.getElementById('amount').dispatchEvent(new Event('input'))});
+  document.querySelectorAll('#curs button').forEach(b=>b.onclick=()=>{ui.cur=b.dataset.v;document.querySelectorAll('#curs button').forEach(x=>x.classList.toggle('on',x===b))});
+  document.querySelectorAll('#cats .chip').forEach(b=>b.onclick=()=>{ui.cat=b.dataset.v;document.querySelectorAll('#cats .chip').forEach(x=>x.classList.toggle('on',x===b));chk()});
+  btn.onclick=()=>{
+    const a=parseAmt(amt.value);if(!(a>0)||!ui.cat)return;
+    S.entries.push({id:uid(),date:document.getElementById('date').value||today(),type:ui.type,amount:a,cur:ui.cur,cat:ui.cat,note:document.getElementById('note').value.trim()});
+    save();toast(`${ui.type==='income'?'+':'−'}${money(a,ui.cur)} · ${ui.cat}`);
+    ui.cat=null;render();
+  };
+  chk();
+}
+
+// ---------- журнал ----------
+function viewLog(){
+  const list=[...S.entries].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+  if(!list.length)return `<h1>Журнал</h1><div class="card mute">Пока нет записей.</div>`;
+  const shown=list.slice(0,ui.jlimit);let html='',last='';
+  for(const e of shown){
+    if(e.date!==last){const d=pd(e.date);html+=`<div class="day">${WD[d.getDay()]}, ${d.getDate()} ${MSHORT[d.getMonth()]} ${d.getFullYear()}</div>`;last=e.date}
+    html+=`<div class="row card" style="margin-bottom:6px;padding:10px 14px" data-id="${e.id}"><div><div>${esc(e.cat)}</div>${e.note?`<div class="mute">${esc(e.note)}</div>`:''}</div><div class="${e.type==='income'?'inc':'exp'}" style="white-space:nowrap;font-weight:600">${e.type==='income'?'+':'−'}${money(e.amount,e.cur)}</div></div>`;
+  }
+  if(list.length>shown.length)html+=`<button class="btn ghost" id="more">Показать ещё</button>`;
+  return `<h1>Журнал</h1>${html}`;
+}
+function bindLog(){
+  document.querySelectorAll('[data-id]').forEach(r=>r.onclick=()=>editEntry(r.dataset.id));
+  const m=document.getElementById('more');if(m)m.onclick=()=>{ui.jlimit+=60;render()};
+}
+function editEntry(id){
+  const e=S.entries.find(x=>x.id===id);if(!e)return;
+  const cats=[...new Set([...S.cats[e.type],e.cat])];
+  const el=document.createElement('div');el.className='modal';
+  el.innerHTML=`<div><h2 style="margin-top:0">Изменить запись</h2>
+   <div class="seg" id="e-type"><button data-v="expense" class="exp ${e.type==='expense'?'on':''}">Расход</button><button data-v="income" class="${e.type==='income'?'on':''}">Приход</button></div>
+   <label>Сумма</label><input id="e-amt" inputmode="decimal" value="${e.amount}">
+   <label>Валюта</label><select id="e-cur">${[...new Set([...S.cur,e.cur])].map(c=>`<option ${c===e.cur?'selected':''}>${c}</option>`).join('')}</select>
+   <label>Категория</label><select id="e-cat"></select>
+   <label>Заметка</label><input id="e-note" value="${esc(e.note)}">
+   <label>Дата</label><input id="e-date" type="date" value="${e.date}">
+   <div style="height:12px"></div><button class="btn" id="e-ok">Сохранить</button>
+   <div style="height:8px"></div><button class="btn danger" id="e-del">Удалить</button>
+   <div style="height:8px"></div><button class="btn ghost" id="e-x">Отмена</button></div>`;
+  document.body.appendChild(el);
+  let type=e.type;
+  const fill=()=>{const cs=[...new Set([...S.cats[type],...(type===e.type?[e.cat]:[])])];const sel=el.querySelector('#e-cat');sel.innerHTML=cs.map(c=>`<option ${c===e.cat?'selected':''}>${esc(c)}</option>`).join('')};
+  fill();
+  el.querySelectorAll('#e-type button').forEach(b=>b.onclick=()=>{type=b.dataset.v;el.querySelectorAll('#e-type button').forEach(x=>x.classList.toggle('on',x===b));fill()});
+  el.querySelector('#e-x').onclick=()=>el.remove();
+  el.onclick=ev=>{if(ev.target===el)el.remove()};
+  el.querySelector('#e-del').onclick=()=>{if(confirm('Удалить запись?')){S.entries=S.entries.filter(x=>x.id!==id);save();el.remove();render()}};
+  el.querySelector('#e-ok').onclick=()=>{
+    const a=parseAmt(el.querySelector('#e-amt').value);if(!(a>0)){toast('Введите сумму');return}
+    Object.assign(e,{type,amount:a,cur:el.querySelector('#e-cur').value,cat:el.querySelector('#e-cat').value,note:el.querySelector('#e-note').value.trim(),date:el.querySelector('#e-date').value||e.date});
+    save();el.remove();render();
+  };
+}
+
+// ---------- свод ----------
+function viewSum(){
+  const r=range(ui.mode,ui.off),list=inRange(r),t=totals(list),curs=Object.keys(t);
+  if(!ui.scur||!curs.includes(ui.scur))ui.scur=curs.includes(S.defCur)?S.defCur:(curs[0]||S.defCur);
+  let html=`<h1>Свод</h1><div class="seg"><button data-m="week" class="${ui.mode==='week'?'on':''}">Неделя</button><button data-m="month" class="${ui.mode==='month'?'on':''}">Месяц</button></div>
+  <div class="nav2"><button id="prev">‹</button><b>${r.lab}</b><button id="next" ${ui.off>=0?'disabled':''}>›</button></div>`;
+  if(!list.length)return html+`<div class="card mute">За этот период записей нет.</div>`;
+  html+='<div class="card">';
+  for(const c of curs){const x=t[c],b=x.inc-x.exp;
+    html+=`<div class="row"><div><div class="mute">${c}</div><div class="mute">приход ${money(x.inc,c)} · расход ${money(x.exp,c)}</div></div><div class="big ${b<0?'exp':'inc'}">${b>0?'+':''}${money(b,c)}</div></div>`}
+  if(S.base){let ti=0,te=0,ok=true;for(const e of list){const v=conv(e.amount,e.cur);if(v==null){ok=false;continue}if(e.type==='income')ti+=v;else te+=v}
+    html+=`<div class="row"><div class="mute">Итого в ${S.base}${ok?'':' (без валют без курса)'}</div><div class="${ti-te<0?'exp':'inc'}" style="font-weight:600">${ti-te>0?'+':''}${money(ti-te,S.base)}</div></div>`}
+  html+='</div>';
+  if(curs.length>1)html+=`<div class="seg">${curs.map(c=>`<button data-c="${c}" class="${ui.scur===c?'on':''}">${c}</button>`).join('')}</div>`;
+  for(const [type,label] of [['expense','Расходы по категориям'],['income','Приходы по категориям']]){
+    const m={};for(const e of list)if(e.type===type&&e.cur===ui.scur)m[e.cat]=(m[e.cat]||0)+e.amount;
+    const arr=Object.entries(m).sort((a,b)=>b[1]-a[1]);if(!arr.length)continue;
+    const tot=arr.reduce((s,x)=>s+x[1],0);
+    html+=`<h2>${label} (${ui.scur})</h2><div class="card">`+arr.map(([c,v])=>`<div style="padding:7px 0"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${money(v,ui.scur)} <span class="mute">${Math.round(v/tot*100)}%</span></span></div><div class="bar ${type==='income'?'in':''}"><i style="width:${Math.round(v/arr[0][1]*100)}%"></i></div></div>`).join('')+'</div>';
+  }
+  return html;
+}
+function bindSum(){
+  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ui.mode=b.dataset.m;ui.off=0;render()});
+  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ui.scur=b.dataset.c;render()});
+  const p=document.getElementById('prev'),n=document.getElementById('next');
+  if(p)p.onclick=()=>{ui.off--;render()};if(n)n.onclick=()=>{if(ui.off<0){ui.off++;render()}};
+}
+
+// ---------- настройки ----------
+function viewSet(){
+  return `<h1>Настройки</h1>
+  <div class="card"><b>Категории</b><div class="mute">По одной в строке. Прежние записи сохраняют свои категории, даже если вы их уберёте из списка.</div>
+   <label>Расходы</label><textarea id="s-exp">${esc(S.cats.expense.join('\n'))}</textarea>
+   <label>Приходы</label><textarea id="s-inc">${esc(S.cats.income.join('\n'))}</textarea></div>
+  <div class="card"><b>Валюты</b>
+   <label>Коды через запятую (первая будет основной)</label><input id="s-cur" value="${esc(S.cur.join(', '))}">
+   <label>Показывать общий итог в валюте</label><select id="s-base"><option value="">не показывать</option>${S.cur.map(c=>`<option ${S.base===c?'selected':''}>${c}</option>`).join('')}</select>
+   <div id="rates">${S.base?S.cur.filter(c=>c!==S.base).map(c=>`<label>1 ${c} = ? ${S.base}</label><input data-rate="${c}" inputmode="decimal" value="${esc(S.rates[c]||'')}">`).join(''):''}</div></div>
+  <div class="card"><label style="margin-top:0">Неделя начинается с</label><select id="s-wk"><option value="1" ${S.weekStart===1?'selected':''}>понедельника</option><option value="0" ${S.weekStart===0?'selected':''}>воскресенья</option></select></div>
+  <button class="btn" id="s-save">Сохранить настройки</button>
+  <h2>Данные</h2>
+  <div class="card"><div class="mute" style="margin-bottom:10px">Записей: ${S.entries.length}. Данные лежат только в этом браузере: сделайте копию, если меняете телефон.</div>
+   <button class="btn ghost" id="x-json">Скачать копию (JSON)</button><div style="height:8px"></div>
+   <button class="btn ghost" id="x-csv">Скачать таблицу (CSV)</button><div style="height:8px"></div>
+   <button class="btn ghost" id="x-imp">Загрузить копию</button><input type="file" id="x-file" accept=".json,application/json" class="hide"><div style="height:8px"></div>
+   <button class="btn danger" id="x-clr">Стереть все данные</button></div>`;
+}
+function bindSet(){
+  document.getElementById('s-base').onchange=()=>{S.base=document.getElementById('s-base').value;save();render()};
+  document.getElementById('s-save').onclick=()=>{
+    const ex=lines(document.getElementById('s-exp').value),inc=lines(document.getElementById('s-inc').value);
+    const cur=lines(document.getElementById('s-cur').value.toUpperCase()).filter(c=>/^[A-Z]{3}$/.test(c));
+    if(!ex.length||!inc.length||!cur.length){toast('Нужны категории и хотя бы одна валюта');return}
+    S.cats.expense=ex;S.cats.income=inc;S.cur=cur;if(!cur.includes(S.defCur))S.defCur=cur[0];if(S.base&&!cur.includes(S.base))S.base='';
+    S.weekStart=+document.getElementById('s-wk').value;S.base=document.getElementById('s-base').value;if(!cur.includes(S.base))S.base='';
+    document.querySelectorAll('[data-rate]').forEach(i=>{const v=parseFloat(String(i.value).replace(',','.'));if(v>0)S.rates[i.dataset.rate]=v;else delete S.rates[i.dataset.rate]});
+    save();toast('Сохранено');render();
+  };
+  const dl=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()};
+  document.getElementById('x-json').onclick=()=>dl(`budget-${today()}.json`,JSON.stringify(S,null,1),'application/json');
+  document.getElementById('x-csv').onclick=()=>{
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const rows=[['Дата','Тип','Сумма','Валюта','Категория','Заметка'],...[...S.entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.type==='income'?'приход':'расход',e.amount,e.cur,e.cat,e.note])];
+    dl(`budget-${today()}.csv`,'\ufeff'+rows.map(r=>r.map(q).join(';')).join('\n'),'text/csv');
+  };
+  document.getElementById('x-imp').onclick=()=>document.getElementById('x-file').click();
+  document.getElementById('x-file').onchange=ev=>{
+    const f=ev.target.files[0];if(!f)return;const r=new FileReader();
+    r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.entries))throw 0;if(confirm(`Загрузить ${d.entries.length} записей? Текущие данные будут заменены.`)){S=d;S.onboarded=true;save();render()}}catch(e){toast('Это не файл копии')}};
+    r.readAsText(f);
+  };
+  document.getElementById('x-clr').onclick=()=>{if(confirm('Стереть все записи и настройки?')&&confirm('Точно стереть? Это нельзя отменить.')){localStorage.removeItem(KEY);S=load();ui.tab='add';render()}};
+}
+
+render();
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
