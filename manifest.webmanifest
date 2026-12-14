@@ -1,11 +1,11 @@
 {
-  "name": "Бюджет",
-  "short_name": "Бюджет",
+  "name": "motherload",
+  "short_name": "motherload",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#1f5f46",
-  "theme_color": "#1f5f46",
+  "background_color": "#f0e5d0",
+  "theme_color": "#f0e5d0",
   "lang": "ru",
   "shortcuts": [
     {"name": "Расход", "url": "./?type=expense", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]},
