@@ -314,7 +314,15 @@ async function boot(){
   if(!S.created){S.created=Date.now();if(S.onboarded)save()}
   if(S.onboarded)idbPut(S);
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  // быстрые ссылки: ?type=expense|income, &cur=EUR, ?tab=add|log|sum
+  try{
+    const p=new URLSearchParams(location.search);
+    if(['expense','income'].includes(p.get('type')))ui.type=p.get('type');
+    const c=(p.get('cur')||'').toUpperCase();if(S.cur.includes(c))ui.cur=c;
+    if(['add','log','sum'].includes(p.get('tab')))ui.tab=p.get('tab');
+  }catch(e){}
   render();
+  const am=document.getElementById('amount');if(am&&S.onboarded)setTimeout(()=>{try{am.focus()}catch(e){}},150);
 }
 boot();
 window.addEventListener('offline',()=>toast('Нет сети: записи сохраняются на устройстве'));
